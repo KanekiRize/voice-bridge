@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kiro Voice Bridge (Offline)</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🎙️ Kiro Voice Bridge</h1>
+      <p class="subtitle">100% offline — no data leaves your machine</p>
+      <p class="security-note">🔒 Uses local Windows TTS only. No cloud APIs. Safe for internal content.</p>
+    </header>
+
+    <section class="config-panel">
+      <h2>Voice Settings</h2>
+      <div class="field">
+        <label for="voice-select">Voice</label>
+        <select id="voice-select">
+          <option value="">Loading local voices...</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="rate">Speed: <span id="rate-val">1.0</span>x</label>
+        <input type="range" id="rate" min="0.5" max="2.0" step="0.1" value="1.0">
+      </div>
+      <div class="field">
+        <label for="pitch">Pitch: <span id="pitch-val">1.0</span></label>
+        <input type="range" id="pitch" min="0.5" max="1.5" step="0.1" value="1.0">
+      </div>
+      <div class="field">
+        <label for="volume">Volume: <span id="volume-val">1.0</span></label>
+        <input type="range" id="volume" min="0" max="1" step="0.1" value="1.0">
+      </div>
+      <p class="hint">💡 For a deeper narrator feel: lower the pitch to 0.7–0.8, speed to 0.9</p>
+    </section>
+
+    <section class="input-panel">
+      <h2>How to Input (Hands-Free)</h2>
+      <div class="instructions">
+        <p>Press <kbd>Win</kbd> + <kbd>H</kbd> anywhere in Windows to activate voice typing.</p>
+        <p>Dictate into the Kiro chat, then paste Kiro's response below.</p>
+      </div>
+    </section>
+
+    <section class="tts-panel">
+      <h2>Paste Kiro's Response</h2>
+      <textarea id="response-text" rows="10" placeholder="Paste Kiro's response here, then hit Narrate..."></textarea>
+      <div class="tts-controls">
+        <button id="narrate-btn" class="narrate-btn">🔊 Narrate</button>
+        <button id="pause-btn" class="pause-btn" disabled>⏸ Pause</button>
+        <button id="stop-btn" class="stop-btn" disabled>⏹ Stop</button>
+      </div>
+      <div class="status" id="tts-status"></div>
+    </section>
+
+    <section class="info-panel">
+      <h2>Privacy Guarantee</h2>
+      <ul>
+        <li>✅ TTS runs entirely in your browser's local speech engine</li>
+        <li>✅ No network requests are made — works fully offline</li>
+        <li>✅ No text is logged, stored, or transmitted anywhere</li>
+        <li>✅ Voice input via Win+H uses Windows local speech recognition</li>
+        <li>✅ Safe for Amazon-internal content</li>
+      </ul>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

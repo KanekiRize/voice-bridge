@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🎬 Video Slicer — Extract Screenshots</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Segoe UI',system-ui,sans-serif; background:#0d1117; color:#e6edf3; min-height:100vh; padding:20px; }
+.container { max-width:900px; margin:0 auto; }
+h1 { text-align:center; color:#ff9900; font-size:20px; margin-bottom:4px; }
+.subtitle { text-align:center; font-size:11px; color:#8b949e; margin-bottom:24px; }
+
+.drop-zone { border:2px dashed rgba(255,153,0,0.3); border-radius:16px; padding:40px; text-align:center; cursor:pointer; transition:all 0.2s; margin-bottom:20px; }
+.drop-zone:hover, .drop-zone.dragover { border-color:#ff9900; background:rgba(255,153,0,0.03); }
+.drop-zone p { color:#8b949e; font-size:13px; }
+.drop-zone input { display:none; }
+
+.controls { display:flex; gap:12px; align-items:center; justify-content:center; margin-bottom:20px; flex-wrap:wrap; }
+.controls label { font-size:11px; color:#8b949e; }
+.controls select, .controls input[type="number"] { padding:6px 10px; background:#161b22; border:1px solid #30363d; border-radius:6px; color:#e6edf3; font-size:12px; }
+.btn { padding:10px 20px; border:none; border-radius:8px; font-size:12px; font-weight:700; cursor:pointer; transition:transform 0.1s; }
+.btn:hover { transform:scale(1.02); }
+.btn:disabled { opacity:0.3; cursor:not-allowed; }
+.btn-primary { background:#ff9900; color:#000; }
+.btn-secondary { background:#21262d; color:#e6edf3; border:1px solid #30363d; }
+.btn-nexus { background:#7c3aed; color:#fff; }
+.btn-nexus:hover { background:#6d28d9; }
+.nexus-status { text-align:center; font-size:11px; color:#a78bfa; margin-bottom:16px; min-height:16px; }
+
+.progress { height:4px; background:#21262d; border-radius:2px; margin-bottom:16px; overflow:hidden; display:none; }
+.progress.active { display:block; }
+.progress-bar { height:100%; background:#ff9900; border-radius:2px; transition:width 0.3s; }
+
+.status { text-align:center; font-size:12px; color:#8b949e; margin-bottom:16px; min-height:20px; }
+
+.frames { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:12px; }
+.frame { background:#161b22; border:1px solid #30363d; border-radius:10px; overflow:hidden; cursor:pointer; transition:all 0.2s; }
+.frame:hover { border-color:#ff9900; transform:scale(1.02); }
+.frame img { width:100%; display:block; }
+.frame-meta { padding:8px; font-size:10px; color:#8b949e; display:flex; justify-content:space-between; }
+.frame-time { color:#ff9900; font-weight:600; }
+
+.actions { display:flex; gap:8px; justify-content:center; margin:20px 0; }
+
+video { display:none; }
+canvas { display:none; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🎬 Video Slicer</h1>
+  <p class="subtitle">Drop a video → extract screenshots every N seconds → drag them into Kiro chat</p>
+
+  <div class="drop-zone" id="drop-zone">
+    <p>📁 Drop video file here or click to browse</p>
+    <p style="font-size:10px;margin-top:8px;color:#6e7681;">Supports: .webm, .mp4, .mov, .avi</p>
+    <input type="file" id="file-input" accept="video/*" />
+  </div>
+
+  <div class="controls">
+    <label>Extract every: </label>
+    <select id="interval">
+      <option value="2">2 seconds</option>
+      <option value="3" selected>3 seconds</option>
+      <option value="5">5 seconds</option>
+      <option value="10">10 seconds</option>
+    </select>
+    <label>Quality:</label>
+    <select id="quality">
+      <option value="0.9">High</option>
+      <option value="0.7" selected>Medium</option>
+      <option value="0.5">Low (smaller files)</option>
+    </select>
+    <button class="btn btn-primary" id="btn-extract" disabled>🔪 Extract Frames</button>
+  </div>
+
+  <div class="progress" id="progress"><div class="progress-bar" id="progress-bar"></div></div>
+  <div class="status" id="status"></div>
+
+  <div class="actions" id="actions" style="display:none;">
+    <button class="btn btn-primary" id="btn-download-zip">📦 Download ZIP</button>
+    <button class="btn btn-nexus" id="btn-send-nexus">🚀 Send to Nexus</button>
+    <button class="btn btn-secondary" id="btn-clear">🗑️ Clear</button>
+  </div>
+  <div class="nexus-status" id="nexus-status"></div>
+
+  <div class="frames" id="frames"></div>
+</div>
+
+<video id="video"></video>
+<canvas id="canvas"></canvas>
+
+<script>
+(function() {
+'use strict';
+
+var video = document.getElementById('video');
+var canvas = document.getElementById('canvas');
+var ctx = canvas.getContext('2d');
+var frames = [];
+var videoFile = null;
+
+var dropZone = document.getElementById('drop-zone');
+var fileInput = document.getElementById('file-input');
+var btnExtract = document.getElementById('btn-extract');
+var progressEl = document.getElementById('progress');
+var progressBar = document.getElementById('progress-bar');
+var statusEl = document.getElementById('status');
+var framesEl = document.getElementById('frames');
+var actionsEl = document.getElementById('actions');
+
+// ─── DROP ZONE ───
+dropZone.addEventListener('click', function() { fileInput.click(); });
+dropZone.addEventListener('dragover', function(e) { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', function() { dropZone.classList.remove('dragover'); });
+dropZone.addEventListener('drop', function(e) {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  if (e.dataTransfer.files.length > 0) loadVideo(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', function() {
+  if (fileInput.files.length > 0) loadVideo(fileInput.files[0]);
+});
+
+function loadVideo(file) {
+  videoFile = file;
+  video.src = URL.createObjectURL(file);
+  dropZone.innerHTML = '<p style="color:#22c55e;">✓ ' + file.name + ' (' + Math.round(file.size/1024/1024*10)/10 + ' MB)</p>';
+  btnExtract.disabled = false;
+  statusEl.textContent = 'Ready — click Extract Frames';
+}
+
+// ─── EXTRACT FRAMES ───
+btnExtract.addEventListener('click', function() {
+  var interval = parseInt(document.getElementById('interval').value);
+  var quality = parseFloat(document.getElementById('quality').value);
+  frames = [];
+  framesEl.innerHTML = '';
+  actionsEl.style.display = 'none';
+  progressEl.classList.add('active');
+  btnExtract.disabled = true;
+
+  video.addEventListener('loadedmetadata', function onMeta() {
+    video.removeEventListener('loadedmetadata', onMeta);
+    var duration = video.duration;
+    var totalFrames = Math.floor(duration / interval);
+    statusEl.textContent = 'Extracting ' + totalFrames + ' frames from ' + Math.round(duration) + 's video...';
+
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    var currentTime = 0;
+    var frameIndex = 0;
+
+    function extractNext() {
+      if (currentTime >= duration) {
+        // Done
+        progressBar.style.width = '100%';
+        statusEl.textContent = '✓ Extracted ' + frames.length + ' frames — click any to copy, or download all';
+        btnExtract.disabled = false;
+        actionsEl.style.display = 'flex';
+        progressEl.classList.remove('active');
+        return;
+      }
+
+      video.currentTime = currentTime;
+    }
+
+    video.addEventListener('seeked', function onSeeked() {
+      // Draw frame to canvas
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      var dataUrl = canvas.toDataURL('image/jpeg', quality);
+
+      var mins = Math.floor(currentTime / 60);
+      var secs = Math.floor(currentTime % 60);
+      var timeStr = String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
+
+      frames.push({ time: timeStr, seconds: currentTime, dataUrl: dataUrl, index: frameIndex });
+      renderFrame(frames[frames.length - 1]);
+
+      frameIndex++;
+      currentTime += interval;
+      progressBar.style.width = Math.round(currentTime / duration * 100) + '%';
+      statusEl.textContent = 'Extracting... ' + frameIndex + '/' + totalFrames + ' (' + timeStr + ')';
+
+      // Small delay to not freeze the UI
+      setTimeout(extractNext, 50);
+    });
+
+    extractNext();
+  });
+
+  // Trigger metadata load
+  video.load();
+});
+
+// ─── RENDER FRAME ───
+function renderFrame(frame) {
+  var div = document.createElement('div');
+  div.className = 'frame';
+  div.innerHTML = '<img src="' + frame.dataUrl + '" /><div class="frame-meta"><span class="frame-time">' + frame.time + '</span><span>Frame ' + (frame.index + 1) + '</span></div>';
+
+  // Click to copy to clipboard
+  div.addEventListener('click', function() {
+    fetch(frame.dataUrl).then(function(r) { return r.blob(); }).then(function(blob) {
+      navigator.clipboard.write([new ClipboardItem({ 'image/jpeg': blob })]).then(function() {
+        div.style.borderColor = '#22c55e';
+        setTimeout(function() { div.style.borderColor = ''; }, 1000);
+      });
+    });
+  });
+
+  framesEl.appendChild(div);
+}
+
+// ─── DOWNLOAD ALL AS ZIP ───
+document.getElementById('btn-download-zip').addEventListener('click', function() {
+  statusEl.textContent = '📦 Building ZIP...';
+  buildZip().then(function(blob) {
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'fmc-frames-' + new Date().toISOString().slice(0,10) + '.zip';
+    link.click();
+    URL.revokeObjectURL(link.href);
+    statusEl.textContent = '📥 ZIP downloaded (' + Math.round(blob.size/1024) + ' KB)';
+  });
+});
+
+// ─── SEND TO NEXUS ───
+document.getElementById('btn-send-nexus').addEventListener('click', function() {
+  var nexusStatus = document.getElementById('nexus-status');
+  nexusStatus.style.color = '#a78bfa';
+  nexusStatus.textContent = '🚀 Building ZIP and sending to Nexus...';
+  document.getElementById('btn-send-nexus').disabled = true;
+
+  buildZip().then(function(blob) {
+    var formData = new FormData();
+    formData.append('screenshots', blob, 'fmc-frames.zip');
+    formData.append('metadata', JSON.stringify({
+      source: 'video-slicer',
+      videoName: videoFile ? videoFile.name : 'unknown',
+      frameCount: frames.length,
+      interval: document.getElementById('interval').value,
+      quality: document.getElementById('quality').value,
+      timestamp: new Date().toISOString()
+    }));
+
+    return fetch('http://localhost:3000/api/screenshots/ingest', {
+      method: 'POST',
+      body: formData
+    });
+  }).then(function(res) {
+    if (!res.ok) throw new Error('Nexus returned ' + res.status);
+    return res.json();
+  }).then(function(data) {
+    nexusStatus.textContent = '✅ Sent to Nexus — ' + data.framesStored + ' frames stored. Work log: ' + data.workLogId;
+    nexusStatus.style.color = '#22c55e';
+    document.getElementById('btn-send-nexus').disabled = false;
+  }).catch(function(err) {
+    nexusStatus.textContent = '❌ Failed: ' + err.message + ' — is Nexus running? (start-nexus.bat)';
+    nexusStatus.style.color = '#ef4444';
+    document.getElementById('btn-send-nexus').disabled = false;
+  });
+});
+
+// ─── ZIP BUILDER (pure JS, no library) ───
+function buildZip() {
+  // Minimal ZIP implementation — stores JPEG blobs with local file headers
+  return new Promise(function(resolve) {
+    var files = [];
+    var promises = frames.map(function(frame, i) {
+      var filename = 'frame_' + String(i + 1).padStart(3, '0') + '_' + frame.time.replace(':', 'm') + 's.jpg';
+      return fetch(frame.dataUrl).then(function(r) { return r.arrayBuffer(); }).then(function(buf) {
+        files.push({ name: filename, data: new Uint8Array(buf) });
+      });
+    });
+
+    // Add metadata JSON
+    var meta = JSON.stringify({
+      source: 'video-slicer',
+      videoName: videoFile ? videoFile.name : 'unknown',
+      frames: frames.map(function(f, i) {
+        return { index: i + 1, time: f.time, seconds: f.seconds };
+      }),
+      extracted: new Date().toISOString()
+    }, null, 2);
+    var metaBytes = new TextEncoder().encode(meta);
+    files.push({ name: 'metadata.json', data: metaBytes });
+
+    Promise.all(promises).then(function() {
+      // Build ZIP binary
+      var offset = 0;
+      var centralDir = [];
+      var localParts = [];
+
+      files.forEach(function(file) {
+        var nameBytes = new TextEncoder().encode(file.name);
+        var localHeader = new Uint8Array(30 + nameBytes.length);
+        var view = new DataView(localHeader.buffer);
+
+        // Local file header signature
+        view.setUint32(0, 0x04034b50, true);
+        view.setUint16(4, 20, true); // version needed
+        view.setUint16(6, 0, true);  // flags
+        view.setUint16(8, 0, true);  // compression (store)
+        view.setUint16(10, 0, true); // mod time
+        view.setUint16(12, 0, true); // mod date
+        view.setUint32(14, crc32(file.data), true);
+        view.setUint32(18, file.data.length, true); // compressed size
+        view.setUint32(22, file.data.length, true); // uncompressed size
+        view.setUint16(26, nameBytes.length, true);
+        view.setUint16(28, 0, true); // extra field length
+        localHeader.set(nameBytes, 30);
+
+        // Central directory entry
+        var cdEntry = new Uint8Array(46 + nameBytes.length);
+        var cdView = new DataView(cdEntry.buffer);
+        cdView.setUint32(0, 0x02014b50, true);
+        cdView.setUint16(4, 20, true);  // version made by
+        cdView.setUint16(6, 20, true);  // version needed
+        cdView.setUint16(8, 0, true);   // flags
+        cdView.setUint16(10, 0, true);  // compression
+        cdView.setUint16(12, 0, true);  // mod time
+        cdView.setUint16(14, 0, true);  // mod date
+        cdView.setUint32(16, crc32(file.data), true);
+        cdView.setUint32(20, file.data.length, true);
+        cdView.setUint32(24, file.data.length, true);
+        cdView.setUint16(28, nameBytes.length, true);
+        cdView.setUint16(30, 0, true);  // extra field length
+        cdView.setUint16(32, 0, true);  // comment length
+        cdView.setUint16(34, 0, true);  // disk number
+        cdView.setUint16(36, 0, true);  // internal attrs
+        cdView.setUint32(38, 0, true);  // external attrs
+        cdView.setUint32(42, offset, true); // local header offset
+        cdEntry.set(nameBytes, 46);
+
+        localParts.push(localHeader);
+        localParts.push(file.data);
+        centralDir.push(cdEntry);
+        offset += localHeader.length + file.data.length;
+      });
+
+      // End of central directory
+      var cdOffset = offset;
+      var cdSize = centralDir.reduce(function(s, e) { return s + e.length; }, 0);
+      var eocd = new Uint8Array(22);
+      var eocdView = new DataView(eocd.buffer);
+      eocdView.setUint32(0, 0x06054b50, true);
+      eocdView.setUint16(4, 0, true);  // disk number
+      eocdView.setUint16(6, 0, true);  // cd start disk
+      eocdView.setUint16(8, files.length, true);
+      eocdView.setUint16(10, files.length, true);
+      eocdView.setUint32(12, cdSize, true);
+      eocdView.setUint32(16, cdOffset, true);
+      eocdView.setUint16(20, 0, true); // comment length
+
+      var allParts = localParts.concat(centralDir).concat([eocd]);
+      var totalSize = allParts.reduce(function(s, p) { return s + p.length; }, 0);
+      var zipData = new Uint8Array(totalSize);
+      var pos = 0;
+      allParts.forEach(function(part) {
+        zipData.set(part, pos);
+        pos += part.length;
+      });
+
+      resolve(new Blob([zipData], { type: 'application/zip' }));
+    });
+  });
+}
+
+// ─── CRC32 (required for ZIP format) ───
+function crc32(data) {
+  var table = crc32.table;
+  if (!table) {
+    table = crc32.table = new Uint32Array(256);
+    for (var i = 0; i < 256; i++) {
+      var c = i;
+      for (var j = 0; j < 8; j++) {
+        c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      table[i] = c;
+    }
+  }
+  var crc = 0xFFFFFFFF;
+  for (var k = 0; k < data.length; k++) {
+    crc = table[(crc ^ data[k]) & 0xFF] ^ (crc >>> 8);
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+// ─── CLEAR ───
+document.getElementById('btn-clear').addEventListener('click', function() {
+  frames = [];
+  framesEl.innerHTML = '';
+  actionsEl.style.display = 'none';
+  statusEl.textContent = '';
+  progressBar.style.width = '0%';
+});
+
+})();
+</script>
+</body>
+</html>

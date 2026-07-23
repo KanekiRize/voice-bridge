@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Workflow Recorder — Video to Logic</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Segoe UI', system-ui, sans-serif; background: #0d1117; color: #e6edf3; min-height: 100vh; padding: 20px; }
+    .container { max-width: 1000px; margin: 0 auto; }
+    header { text-align: center; margin-bottom: 20px; }
+    header h1 { font-size: 22px; color: #ff9900; margin-bottom: 4px; }
+    header p { font-size: 11px; color: #8b949e; max-width: 600px; margin: 0 auto; line-height: 1.5; }
+
+    .layout { display: grid; grid-template-columns: 1fr 360px; gap: 16px; }
+    @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }
+
+    /* ─── CONTROLS ─── */
+    .controls { display: flex; gap: 10px; justify-content: center; margin-bottom: 16px; flex-wrap: wrap; }
+    .btn { padding: 10px 20px; font-size: 13px; font-weight: 700; border: none; border-radius: 8px; cursor: pointer; transition: transform 0.1s, opacity 0.15s; }
+    .btn:hover { transform: scale(1.02); }
+    .btn:active { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.3; cursor: not-allowed; transform: none; }
+    .btn-record { background: linear-gradient(135deg, #dc2626, #991b1b); color: #fff; }
+    .btn-record.active { animation: pulse 1.5s infinite; }
+    .btn-stop { background: #374151; color: #fff; border: 1px solid #4b5563; }
+    .btn-export { background: linear-gradient(135deg, #ff9900, #cc7a00); color: #fff; }
+    .btn-copy { background: linear-gradient(135deg, #22c55e, #16a34a); color: #fff; }
+    .btn-sm { padding: 6px 12px; font-size: 11px; border-radius: 6px; }
+    @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(220,38,38,0.4); } 50% { box-shadow: 0 0 0 10px rgba(220,38,38,0); } }
+
+    .status-bar { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 16px; font-size: 12px; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #374151; }
+    .status-dot.recording { background: #dc2626; animation: blink 1s infinite; }
+    @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+    .status-text { color: #8b949e; }
+    .status-timer { font-family: monospace; color: #ff9900; font-weight: 700; }
+
+    /* ─── VIDEO PREVIEW ─── */
+    .video-area { background: #161b22; border: 1px solid #30363d; border-radius: 10px; overflow: hidden; margin-bottom: 16px; }
+    .video-area video { width: 100%; display: block; background: #000; }
+    .video-placeholder { padding: 60px 20px; text-align: center; color: #8b949e; font-size: 13px; }
+
+    /* ─── ACTION LOG ─── */
+    .log-panel { background: #161b22; border: 1px solid #30363d; border-radius: 10px; display: flex; flex-direction: column; max-height: 80vh; }
+    .log-header { padding: 12px 16px; border-bottom: 1px solid #30363d; font-size: 12px; font-weight: 700; color: #ff9900; display: flex; justify-content: space-between; align-items: center; }
+    .log-count { font-size: 10px; background: #30363d; padding: 2px 8px; border-radius: 10px; color: #8b949e; }
+    .log-entries { flex: 1; overflow-y: auto; padding: 8px; }
+    .log-entry { display: flex; gap: 8px; padding: 8px; margin-bottom: 4px; border-radius: 6px; background: #0d1117; border: 1px solid #21262d; font-size: 11px; }
+    .log-entry:hover { border-color: #30363d; }
+    .log-entry .time { font-family: monospace; color: #8b949e; white-space: nowrap; min-width: 40px; }
+    .log-entry .icon { font-size: 14px; min-width: 20px; text-align: center; }
+    .log-entry .text { color: #c9d1d9; line-height: 1.4; word-break: break-word; }
+    .log-entry.voice { border-left: 2px solid #8b5cf6; }
+    .log-entry.click { border-left: 2px solid #22c55e; }
+    .log-entry.nav { border-left: 2px solid #3b82f6; }
+    .log-entry.dom { border-left: 2px solid #f59e0b; }
+    .log-entry.marker { border-left: 2px solid #ec4899; }
+
+    /* ─── OUTPUT ─── */
+    .output-area { margin-top: 16px; background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 16px; display: none; }
+    .output-area.visible { display: block; }
+    .output-title { font-size: 13px; font-weight: 700; color: #ff9900; margin-bottom: 8px; }
+    .output-text { font-size: 11px; color: #c9d1d9; white-space: pre-wrap; line-height: 1.6; max-height: 400px; overflow-y: auto; font-family: 'Cascadia Code', 'Fira Code', monospace; background: #0d1117; padding: 12px; border-radius: 6px; }
+    .output-stats { display: flex; gap: 16px; margin-bottom: 12px; }
+    .output-stat { text-align: center; }
+    .output-stat .num { font-size: 20px; font-weight: 700; color: #ff9900; }
+    .output-stat .label { font-size: 9px; color: #8b949e; text-transform: uppercase; letter-spacing: 0.5px; }
+
+    /* ─── MARKERS ─── */
+    .marker-bar { display: flex; gap: 6px; justify-content: center; margin-bottom: 12px; }
+    .marker-btn { padding: 4px 10px; font-size: 10px; background: #21262d; border: 1px solid #30363d; border-radius: 4px; color: #c9d1d9; cursor: pointer; }
+    .marker-btn:hover { border-color: #ff9900; color: #ff9900; }
+
+    /* ─── FRAME CAPTURE ─── */
+    .frame-settings { display: flex; gap: 10px; align-items: center; justify-content: center; margin-bottom: 12px; font-size: 11px; color: #8b949e; }
+    .frame-settings label { display: flex; align-items: center; gap: 4px; }
+    .frame-settings input, .frame-settings select { background: #21262d; border: 1px solid #30363d; color: #e6edf3; border-radius: 4px; padding: 3px 6px; font-size: 11px; width: 50px; }
+    .frames-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin-top: 16px; }
+    .frame-card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; overflow: hidden; cursor: pointer; position: relative; transition: border-color 0.15s; }
+    .frame-card:hover { border-color: #ff9900; }
+    .frame-card img { width: 100%; display: block; }
+    .frame-card .frame-time { position: absolute; bottom: 0; left: 0; right: 0; background: rgba(0,0,0,0.75); padding: 4px 8px; font-size: 10px; color: #ff9900; font-family: monospace; }
+    .frame-card .frame-dl { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.7); border: none; color: #22c55e; font-size: 14px; cursor: pointer; border-radius: 4px; padding: 2px 6px; display: none; }
+    .frame-card:hover .frame-dl { display: block; }
+    .frames-header { display: flex; justify-content: space-between; align-items: center; margin-top: 20px; margin-bottom: 8px; }
+    .frames-header h3 { font-size: 13px; color: #ff9900; }
+    .frames-header .frame-count { font-size: 11px; color: #8b949e; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>🎬 Workflow Recorder</h1>
+    <p>Record your screen + voice while working a SIM. I capture DOM snapshots, click targets, navigation changes, and your narration — then convert it all into structured workflow logic you can paste into Kiro.</p>
+  </header>
+
+  <div class="controls">
+    <button class="btn btn-record" id="btn-record">🔴 Start Recording</button>
+    <button class="btn btn-stop" id="btn-stop" disabled>⏹ Stop</button>
+    <button class="btn btn-export" id="btn-export" disabled>📝 Generate Transcript</button>
+    <button class="btn btn-copy" id="btn-copy" disabled>📋 Copy to Clipboard</button>
+  </div>
+
+  <div class="frame-settings" id="frame-settings">
+    <label>📸 Auto-capture every <input type="number" id="frame-interval" value="5" min="1" max="60"> sec</label>
+    <button class="btn btn-sm btn-export" id="btn-download-all" disabled>💾 Download All Frames</button>
+  </div>
+
+  <div class="marker-bar" id="marker-bar" style="display:none;">
+    <button class="marker-btn" data-marker="decision">🔀 Decision Point</button>
+    <button class="marker-btn" data-marker="important">⭐ Key Action</button>
+    <button class="marker-btn" data-marker="problem">⚠️ Problem Here</button>
+    <button class="marker-btn" data-marker="note">📝 Note</button>
+  </div>
+
+  <div class="status-bar">
+    <div class="status-dot" id="status-dot"></div>
+    <span class="status-text" id="status-text">Ready</span>
+    <span class="status-timer" id="status-timer">00:00</span>
+  </div>
+
+  <div class="layout">
+    <div>
+      <div class="video-area">
+        <video id="preview" autoplay muted></video>
+        <div class="video-placeholder" id="video-placeholder">Screen preview will appear when recording starts</div>
+      </div>
+      <div class="output-area" id="output-area">
+        <div class="output-title">📝 Workflow Transcript</div>
+        <div class="output-stats" id="output-stats"></div>
+        <div class="output-text" id="output-text"></div>
+      </div>
+      <div class="frames-header" id="frames-header" style="display:none;">
+        <h3>📸 Captured Frames</h3>
+        <span class="frame-count" id="frame-count">0 frames</span>
+      </div>
+      <div class="frames-grid" id="frames-grid"></div>
+    </div>
+    <div class="log-panel">
+      <div class="log-header">
+        <span>📡 Action Log</span>
+        <span class="log-count" id="log-count">0</span>
+      </div>
+      <div class="log-entries" id="log-entries"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+'use strict';
+
+var state = {
+  recording: false,
+  startTime: null,
+  entries: [],
+  mediaStream: null,
+  mediaRecorder: null,
+  videoChunks: [],
+  recognition: null,
+  domInterval: null,
+  timerInterval: null,
+  lastDomSnapshot: '',
+  frames: [],
+  frameInterval: null,
+  frameCanvas: null,
+  frameCtx: null
+};
+
+var els = {
+  btnRecord: document.getElementById('btn-record'),
+  btnStop: document.getElementById('btn-stop'),
+  btnExport: document.getElementById('btn-export'),
+  btnCopy: document.getElementById('btn-copy'),
+  btnDownloadAll: document.getElementById('btn-download-all'),
+  frameInterval: document.getElementById('frame-interval'),
+  framesGrid: document.getElementById('frames-grid'),
+  framesHeader: document.getElementById('frames-header'),
+  frameCount: document.getElementById('frame-count'),
+  markerBar: document.getElementById('marker-bar'),
+  statusDot: document.getElementById('status-dot'),
+  statusText: document.getElementById('status-text'),
+  statusTimer: document.getElementById('status-timer'),
+  preview: document.getElementById('preview'),
+  videoPlaceholder: document.getElementById('video-placeholder'),
+  logEntries: document.getElementById('log-entries'),
+  logCount: document.getElementById('log-count'),
+  outputArea: document.getElementById('output-area'),
+  outputStats: document.getElementById('output-stats'),
+  outputText: document.getElementById('output-text')
+};
+
+// ─── TIMER ───
+function updateTimer() {
+  if (!state.startTime) return;
+  var elapsed = Math.floor((Date.now() - state.startTime) / 1000);
+  var m = Math.floor(elapsed / 60);
+  var s = elapsed % 60;
+  els.statusTimer.textContent = String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
+}
+
+function getTimeStr() {
+  if (!state.startTime) return '00:00';
+  var elapsed = Math.floor((Date.now() - state.startTime) / 1000);
+  var m = Math.floor(elapsed / 60);
+  var s = elapsed % 60;
+  return String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
+}
+
+// ─── ADD ENTRY ───
+function addEntry(type, icon, text) {
+  var entry = { type: type, time: getTimeStr(), icon: icon, text: text, timestamp: Date.now() };
+  state.entries.push(entry);
+  renderEntry(entry);
+  els.logCount.textContent = state.entries.length;
+}
+
+function renderEntry(entry) {
+  var div = document.createElement('div');
+  div.className = 'log-entry ' + entry.type;
+  div.innerHTML = '<span class="time">' + entry.time + '</span><span class="icon">' + entry.icon + '</span><span class="text">' + escapeHtml(entry.text) + '</span>';
+  els.logEntries.appendChild(div);
+  els.logEntries.scrollTop = els.logEntries.scrollHeight;
+}
+
+function escapeHtml(str) { return str.replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ─── FRAME CAPTURE (Idle Transfiguration) ───
+function captureFrame() {
+  if (!state.recording || !els.preview.srcObject) return;
+  var video = els.preview;
+  if (video.videoWidth === 0 || video.videoHeight === 0) return;
+
+  if (!state.frameCanvas) {
+    state.frameCanvas = document.createElement('canvas');
+    state.frameCtx = state.frameCanvas.getContext('2d');
+  }
+
+  state.frameCanvas.width = video.videoWidth;
+  state.frameCanvas.height = video.videoHeight;
+  state.frameCtx.drawImage(video, 0, 0);
+
+  var dataUrl = state.frameCanvas.toDataURL('image/png');
+  var timeStr = getTimeStr();
+  var frameData = { dataUrl: dataUrl, time: timeStr, index: state.frames.length };
+  state.frames.push(frameData);
+
+  renderFrame(frameData);
+  els.frameCount.textContent = state.frames.length + ' frames';
+  els.framesHeader.style.display = 'flex';
+}
+
+function renderFrame(frame) {
+  var card = document.createElement('div');
+  card.className = 'frame-card';
+  card.innerHTML = '<img src="' + frame.dataUrl + '" alt="Frame at ' + frame.time + '" />' +
+    '<span class="frame-time">' + frame.time + '</span>' +
+    '<button class="frame-dl" title="Download">💾</button>';
+  card.querySelector('.frame-dl').addEventListener('click', function(e) {
+    e.stopPropagation();
+    downloadFrame(frame);
+  });
+  card.addEventListener('click', function() {
+    // Open frame in new tab for easy drag into Kiro
+    var w = window.open('');
+    w.document.write('<img src="' + frame.dataUrl + '" style="max-width:100%" />');
+    w.document.title = 'Frame ' + frame.index + ' — ' + frame.time;
+  });
+  els.framesGrid.appendChild(card);
+}
+
+function downloadFrame(frame) {
+  var a = document.createElement('a');
+  a.href = frame.dataUrl;
+  a.download = 'frame-' + String(frame.index).padStart(3, '0') + '-' + frame.time.replace(':', 'm') + 's.png';
+  a.click();
+}
+
+function startFrameCapture() {
+  var intervalSec = parseInt(els.frameInterval.value, 10) || 5;
+  state.frameInterval = setInterval(captureFrame, intervalSec * 1000);
+  // Capture first frame immediately after a short delay for video to initialize
+  setTimeout(captureFrame, 500);
+}
+
+function stopFrameCapture() {
+  if (state.frameInterval) {
+    clearInterval(state.frameInterval);
+    state.frameInterval = null;
+  }
+}
+
+function downloadAllFrames() {
+  state.frames.forEach(function(frame, i) {
+    setTimeout(function() { downloadFrame(frame); }, i * 200);
+  });
+}
+
+// ─── SCREEN CAPTURE ───
+async function startScreenCapture() {
+  try {
+    state.mediaStream = await navigator.mediaDevices.getDisplayMedia({
+      video: { cursor: 'always', displaySurface: 'browser' },
+      audio: true  // Capture tab audio if available
+    });
+
+    els.preview.srcObject = state.mediaStream;
+    els.preview.style.display = 'block';
+    els.videoPlaceholder.style.display = 'none';
+
+    // Record the video for playback later
+    state.mediaRecorder = new MediaRecorder(state.mediaStream, { mimeType: 'video/webm' });
+    state.videoChunks = [];
+    state.mediaRecorder.ondataavailable = function(e) { if (e.data.size > 0) state.videoChunks.push(e.data); };
+    state.mediaRecorder.start(1000); // Save in 1s chunks
+
+    // Detect when user stops sharing
+    state.mediaStream.getVideoTracks()[0].onended = function() {
+      if (state.recording) stopRecording();
+    };
+
+    addEntry('nav', '🖥️', 'Screen capture started');
+    return true;
+  } catch(e) {
+    addEntry('nav', '⚠️', 'Screen capture denied: ' + e.message);
+    return false;
+  }
+}
+
+// ─── VOICE RECOGNITION ───
+function startVoiceRecognition() {
+  var SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    addEntry('voice', '⚠️', 'Speech recognition unavailable. Use Win+H or narrate — paste text manually after.');
+    return;
+  }
+
+  state.recognition = new SpeechRecognition();
+  state.recognition.continuous = true;
+  state.recognition.interimResults = false;
+  state.recognition.lang = 'en-US';
+
+  state.recognition.onresult = function(event) {
+    for (var i = event.resultIndex; i < event.results.length; i++) {
+      if (event.results[i].isFinal) {
+        var text = event.results[i][0].transcript.trim();
+        if (text) addEntry('voice', '🎙️', text);
+      }
+    }
+  };
+
+  state.recognition.onerror = function(e) {
+    if (e.error !== 'no-speech' && e.error !== 'aborted') {
+      addEntry('voice', '⚠️', 'Voice error: ' + e.error);
+    }
+  };
+
+  state.recognition.onend = function() {
+    if (state.recording) {
+      try { state.recognition.start(); } catch(e) {}
+    }
+  };
+
+  try {
+    state.recognition.start();
+    addEntry('voice', '🎙️', 'Voice recognition active — speak naturally');
+  } catch(e) {
+    addEntry('voice', '⚠️', 'Could not start voice: ' + e.message);
+  }
+}
+
+// ─── DOM SNAPSHOT ───
+// Periodically capture the page title / URL from shared tab (via BroadcastChannel if same origin)
+// For cross-origin, we capture what we can from the video metadata
+function startDomCapture() {
+  // We can't read DOM of the shared tab (security).
+  // Instead: capture URL changes and visible text from our extension bridge.
+  // The extension's nervous-system broadcasts page context.
+  // Here we listen for messages from the extension about page state.
+
+  // Poll extension state via fetch (extension sends to nexus)
+  var lastUrl = '';
+  state.domInterval = setInterval(function() {
+    // Check if Nexus knows about page changes
+    fetch('http://localhost:3000/api/state').then(function(r) { return r.json(); }).then(function(data) {
+      if (data && data.agents) {
+        var agent = Object.values(data.agents)[0];
+        if (agent && agent.lastUrl && agent.lastUrl !== lastUrl) {
+          lastUrl = agent.lastUrl;
+          addEntry('nav', '🔗', 'Page: ' + lastUrl);
+        }
+      }
+    }).catch(function() {});
+  }, 3000);
+}
+
+// ─── MARKERS ───
+document.querySelectorAll('.marker-btn').forEach(function(btn) {
+  btn.addEventListener('click', function() {
+    var type = btn.dataset.marker;
+    var text = '';
+    if (type === 'note') {
+      text = prompt('Enter note:') || '';
+      if (!text) return;
+    } else {
+      var labels = { decision: 'Decision point marked', important: 'Key action marked', problem: 'Problem flagged' };
+      text = labels[type] || type;
+    }
+    addEntry('marker', btn.textContent.charAt(0) + btn.textContent.charAt(1), text);
+  });
+});
+
+// ─── START / STOP ───
+els.btnRecord.addEventListener('click', async function() {
+  // Clear previous state
+  state.entries = [];
+  state.videoChunks = [];
+  state.frames = [];
+  state.frameCanvas = null;
+  state.frameCtx = null;
+  state.startTime = Date.now();
+  els.logEntries.innerHTML = '';
+  els.logCount.textContent = '0';
+  els.framesGrid.innerHTML = '';
+  els.frameCount.textContent = '0 frames';
+  els.framesHeader.style.display = 'none';
+  els.outputArea.classList.remove('visible');
+
+  var screenOk = await startScreenCapture();
+  if (!screenOk) return;
+
+  state.recording = true;
+  startVoiceRecognition();
+  startDomCapture();
+  startFrameCapture();
+  state.timerInterval = setInterval(updateTimer, 1000);
+
+  els.btnRecord.disabled = true;
+  els.btnRecord.classList.add('active');
+  els.btnStop.disabled = false;
+  els.btnExport.disabled = true;
+  els.btnCopy.disabled = true;
+  els.btnDownloadAll.disabled = true;
+  els.markerBar.style.display = 'flex';
+  els.statusDot.classList.add('recording');
+  els.statusText.textContent = 'Recording — work the SIM, narrate what you do';
+});
+
+function stopRecording() {
+  state.recording = false;
+
+  // Stop all streams
+  if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') state.mediaRecorder.stop();
+  if (state.mediaStream) state.mediaStream.getTracks().forEach(function(t) { t.stop(); });
+  if (state.recognition) { try { state.recognition.stop(); } catch(e) {} state.recognition = null; }
+  if (state.domInterval) { clearInterval(state.domInterval); state.domInterval = null; }
+  if (state.timerInterval) { clearInterval(state.timerInterval); state.timerInterval = null; }
+  stopFrameCapture();
+
+  els.preview.srcObject = null;
+  els.preview.style.display = 'none';
+  els.videoPlaceholder.style.display = 'block';
+  els.videoPlaceholder.textContent = '✅ Recording complete — ' + state.entries.length + ' actions, ' + state.frames.length + ' frames captured';
+
+  els.btnRecord.disabled = false;
+  els.btnRecord.classList.remove('active');
+  els.btnStop.disabled = true;
+  els.btnExport.disabled = false;
+  els.btnDownloadAll.disabled = state.frames.length === 0;
+  els.markerBar.style.display = 'none';
+  els.statusDot.classList.remove('recording');
+  els.statusText.textContent = 'Done — download frames or generate transcript';
+
+  addEntry('nav', '⏹', 'Recording stopped — ' + state.frames.length + ' frames captured');
+}
+
+els.btnStop.addEventListener('click', stopRecording);
+
+// ─── GENERATE TRANSCRIPT ───
+els.btnExport.addEventListener('click', function() {
+  var transcript = generateTranscript();
+  els.outputText.textContent = transcript;
+  els.outputArea.classList.add('visible');
+  els.btnCopy.disabled = false;
+
+  // Stats
+  var voiceCount = state.entries.filter(function(e) { return e.type === 'voice'; }).length;
+  var navCount = state.entries.filter(function(e) { return e.type === 'nav'; }).length;
+  var markerCount = state.entries.filter(function(e) { return e.type === 'marker'; }).length;
+  var duration = state.entries.length > 0 ? state.entries[state.entries.length - 1].time : '00:00';
+
+  els.outputStats.innerHTML =
+    '<div class="output-stat"><div class="num">' + duration + '</div><div class="label">Duration</div></div>' +
+    '<div class="output-stat"><div class="num">' + voiceCount + '</div><div class="label">Voice</div></div>' +
+    '<div class="output-stat"><div class="num">' + navCount + '</div><div class="label">Navigation</div></div>' +
+    '<div class="output-stat"><div class="num">' + markerCount + '</div><div class="label">Markers</div></div>' +
+    '<div class="output-stat"><div class="num">' + state.entries.length + '</div><div class="label">Total</div></div>';
+});
+
+function generateTranscript() {
+  var lines = [];
+  lines.push('## Workflow Recording Transcript');
+  lines.push('');
+  lines.push('Duration: ' + (state.entries.length > 0 ? state.entries[state.entries.length - 1].time : '00:00'));
+  lines.push('Actions captured: ' + state.entries.length);
+  lines.push('Voice narrations: ' + state.entries.filter(function(e) { return e.type === 'voice'; }).length);
+  lines.push('');
+  lines.push('---');
+  lines.push('');
+
+  state.entries.forEach(function(entry) {
+    var prefix = '';
+    switch(entry.type) {
+      case 'voice': prefix = '🎙️ NARRATION'; break;
+      case 'nav': prefix = '🔗 NAVIGATION'; break;
+      case 'click': prefix = '🖱️ CLICK'; break;
+      case 'dom': prefix = '📄 PAGE STATE'; break;
+      case 'marker': prefix = '⭐ MARKER'; break;
+      default: prefix = '📝 NOTE';
+    }
+    lines.push('[' + entry.time + '] ' + prefix + ': ' + entry.text);
+  });
+
+  lines.push('');
+  lines.push('---');
+  lines.push('');
+  lines.push('## Instructions for Kiro');
+  lines.push('');
+  lines.push('This is a recording of me working a SIM. Extract:');
+  lines.push('1. The SIM type and what workflow was followed');
+  lines.push('2. Each step I took (in order)');
+  lines.push('3. Any decisions I made and why (from narration)');
+  lines.push('4. Pages I navigated to and what I did there');
+  lines.push('5. Problems I encountered (marked with ⭐ MARKER)');
+  lines.push('');
+  lines.push('Use this to update workflow definitions, create new mock page states,');
+  lines.push('or document the process for guided mode steps.');
+
+  return lines.join('\n');
+}
+
+// ─── COPY ───
+els.btnCopy.addEventListener('click', function() {
+  var text = els.outputText.textContent;
+  navigator.clipboard.writeText(text).then(function() {
+    els.btnCopy.textContent = '✓ Copied!';
+    setTimeout(function() { els.btnCopy.textContent = '📋 Copy to Clipboard'; }, 2000);
+  });
+});
+
+// ─── KEYBOARD SHORTCUTS ───
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'F2' && state.recording) {
+    addEntry('marker', '⭐', 'Quick marker (F2)');
+  }
+  if (e.key === 'F3' && state.recording) {
+    var note = prompt('Quick note:');
+    if (note) addEntry('marker', '📝', note);
+  }
+  if (e.key === 'F4' && state.recording) {
+    captureFrame();
+    addEntry('marker', '📸', 'Manual frame capture (F4)');
+  }
+});
+
+// ─── DOWNLOAD ALL FRAMES ───
+els.btnDownloadAll.addEventListener('click', function() {
+  if (state.frames.length === 0) return;
+  downloadAllFrames();
+});
+
+})();
+</script>
+</body>
+</html>

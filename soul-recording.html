@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Soul Recording — Cursed Speech + Idle Transfiguration</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'Segoe UI',system-ui,sans-serif; background:#0d1117; color:#e6edf3; min-height:100vh; padding:20px; display:flex; flex-direction:column; align-items:center; }
+header { text-align:center; margin-bottom:20px; }
+header h1 { font-size:22px; color:#ff9900; margin-bottom:4px; }
+header p { font-size:11px; color:#8b949e; max-width:500px; line-height:1.5; }
+.timer { font-family:monospace; font-size:32px; color:#ff9900; font-weight:700; margin-bottom:12px; }
+.controls { display:flex; gap:10px; margin-bottom:14px; flex-wrap:wrap; justify-content:center; }
+.btn { padding:10px 22px; font-size:13px; font-weight:700; border:none; border-radius:8px; cursor:pointer; transition:transform 0.1s,opacity 0.15s; }
+.btn:hover { transform:scale(1.02); }
+.btn:active { transform:scale(0.97); }
+.btn:disabled { opacity:0.3; cursor:not-allowed; transform:none; }
+.btn-record { background:linear-gradient(135deg,#dc2626,#991b1b); color:#fff; }
+.btn-record.recording { animation:pulse 1.5s infinite; }
+.btn-stop { background:#374151; color:#fff; border:1px solid #4b5563; }
+.btn-report { background:linear-gradient(135deg,#ff9900,#cc7a00); color:#fff; }
+.btn-copy { background:linear-gradient(135deg,#22c55e,#16a34a); color:#fff; }
+@keyframes pulse { 0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,0.4);} 50%{box-shadow:0 0 0 10px rgba(220,38,38,0);} }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔮 Soul Recording</h1>
+  <p>Cursed Speech (voice recognition) + Idle Transfiguration (screenshot capture). Records a timestamped timeline of everything you say and see, then generates a structured report for Kiro.</p>
+</header>
+<div class="timer" id="timer">00:00</div>
+<div class="controls">
+  <button class="btn btn-record" id="btn-record">🔴 Record Soul</button>
+  <button class="btn btn-stop" id="btn-stop" disabled>⏹ Stop</button>
+  <button class="btn btn-report" id="btn-report" disabled>📝 Generate Report</button>
+  <button class="btn btn-copy" id="btn-copy" disabled>📋 Copy Report</button>
+</div>
+
+<div class="settings">
+  <label>📸 Screenshot every <select id="snap-interval">
+    <option value="3">3s</option><option value="5" selected>5s</option>
+    <option value="10">10s</option><option value="15">15s</option>
+  </select></label>
+  <label>🎙️ Voice: <span id="voice-status" class="voice-indicator off">Off</span></label>
+</div>
+
+<div class="status" id="status">Ready — click Record Soul to begin</div>
+
+<div class="layout">
+  <div class="timeline-panel">
+    <div class="panel-header">📡 Timeline <span class="entry-count" id="entry-count">0</span></div>
+    <div class="timeline-entries" id="timeline-entries"></div>
+  </div>
+  <div class="frames-panel">
+    <div class="panel-header">📸 Screenshots <span class="entry-count" id="frame-count">0</span></div>
+    <div class="frames-grid" id="frames-grid"></div>
+  </div>
+</div>
+
+<div class="report-area" id="report-area">
+  <div class="report-title">📝 Structured Report</div>
+  <div class="report-text" id="report-text"></div>
+</div>
+
+<style>
+.settings { display:flex; gap:16px; align-items:center; justify-content:center; margin-bottom:12px; font-size:11px; color:#8b949e; }
+.settings select { background:#161b22; border:1px solid #30363d; color:#e6edf3; border-radius:4px; padding:3px 6px; font-size:11px; }
+.voice-indicator { padding:2px 8px; border-radius:10px; font-size:10px; font-weight:700; }
+.voice-indicator.off { background:#374151; color:#6b7280; }
+.voice-indicator.on { background:#22c55e; color:#fff; animation:blink 1s infinite; }
+@keyframes blink { 0%,100%{opacity:1;} 50%{opacity:0.6;} }
+.status { text-align:center; font-size:12px; color:#8b949e; margin-bottom:16px; min-height:20px; }
+.status.active { color:#dc2626; font-weight:600; }
+.layout { display:grid; grid-template-columns:1fr 1fr; gap:12px; width:100%; max-width:1000px; margin-bottom:16px; }
+@media(max-width:700px) { .layout { grid-template-columns:1fr; } }
+.timeline-panel,.frames-panel { background:#161b22; border:1px solid #30363d; border-radius:10px; max-height:50vh; display:flex; flex-direction:column; }
+.panel-header { padding:10px 14px; border-bottom:1px solid #30363d; font-size:12px; font-weight:700; color:#ff9900; display:flex; justify-content:space-between; align-items:center; }
+.entry-count { font-size:10px; background:#30363d; padding:2px 8px; border-radius:10px; color:#8b949e; }
+.timeline-entries { flex:1; overflow-y:auto; padding:8px; }
+.tl-entry { display:flex; gap:8px; padding:6px 8px; margin-bottom:3px; border-radius:5px; background:#0d1117; border:1px solid #21262d; font-size:11px; }
+.tl-entry .tl-time { font-family:monospace; color:#8b949e; min-width:36px; }
+.tl-entry .tl-icon { min-width:18px; text-align:center; }
+.tl-entry .tl-text { color:#c9d1d9; line-height:1.4; word-break:break-word; }
+.tl-entry.voice { border-left:2px solid #8b5cf6; }
+.tl-entry.snap { border-left:2px solid #f59e0b; }
+.tl-entry.system { border-left:2px solid #3b82f6; }
+.frames-grid { flex:1; overflow-y:auto; padding:8px; display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:6px; align-content:start; }
+.frame-card { background:#0d1117; border:1px solid #21262d; border-radius:6px; overflow:hidden; cursor:pointer; position:relative; transition:border-color 0.15s; }
+.frame-card:hover { border-color:#ff9900; }
+.frame-card img { width:100%; display:block; }
+.frame-card .fc-time { position:absolute; bottom:0; left:0; right:0; background:rgba(0,0,0,0.8); padding:3px 6px; font-size:9px; color:#ff9900; font-family:monospace; }
+.report-area { width:100%; max-width:1000px; background:#161b22; border:1px solid #30363d; border-radius:10px; padding:16px; display:none; }
+.report-area.visible { display:block; }
+.report-title { font-size:13px; font-weight:700; color:#ff9900; margin-bottom:8px; }
+.report-text { font-size:11px; color:#c9d1d9; white-space:pre-wrap; line-height:1.6; max-height:400px; overflow-y:auto; font-family:'Cascadia Code','Fira Code',monospace; background:#0d1117; padding:12px; border-radius:6px; }
+</style>
+
+<script>
+(function() {
+'use strict';
+
+var state = {
+  recording: false,
+  startTime: null,
+  timeline: [],
+  frames: [],
+  mediaStream: null,
+  recognition: null,
+  snapInterval: null,
+  timerInterval: null,
+  frameCanvas: null,
+  frameCtx: null
+};
+
+var els = {
+  timer: document.getElementById('timer'),
+  btnRecord: document.getElementById('btn-record'),
+  btnStop: document.getElementById('btn-stop'),
+  btnReport: document.getElementById('btn-report'),
+  btnCopy: document.getElementById('btn-copy'),
+  snapInterval: document.getElementById('snap-interval'),
+  voiceStatus: document.getElementById('voice-status'),
+  status: document.getElementById('status'),
+  timelineEntries: document.getElementById('timeline-entries'),
+  entryCount: document.getElementById('entry-count'),
+  framesGrid: document.getElementById('frames-grid'),
+  frameCount: document.getElementById('frame-count'),
+  reportArea: document.getElementById('report-area'),
+  reportText: document.getElementById('report-text')
+};
+
+// ─── HELPERS ───
+function getTimeStr() {
+  if (!state.startTime) return '00:00';
+  var elapsed = Math.floor((Date.now() - state.startTime) / 1000);
+  var m = Math.floor(elapsed / 60);
+  var s = elapsed % 60;
+  return String(m).padStart(2,'0') + ':' + String(s).padStart(2,'0');
+}
+
+function updateTimer() {
+  els.timer.textContent = getTimeStr();
+}
+
+function addEntry(type, icon, text) {
+  var entry = { type: type, time: getTimeStr(), icon: icon, text: text, ts: Date.now() };
+  state.timeline.push(entry);
+  renderEntry(entry);
+  els.entryCount.textContent = state.timeline.length;
+}
+
+function renderEntry(entry) {
+  var div = document.createElement('div');
+  div.className = 'tl-entry ' + entry.type;
+  div.innerHTML = '<span class="tl-time">' + entry.time + '</span>' +
+    '<span class="tl-icon">' + entry.icon + '</span>' +
+    '<span class="tl-text">' + escapeHtml(entry.text) + '</span>';
+  els.timelineEntries.appendChild(div);
+  els.timelineEntries.scrollTop = els.timelineEntries.scrollHeight;
+}
+
+function escapeHtml(s) { return s.replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// ─── IDLE TRANSFIGURATION (Screenshot Capture) ───
+function captureScreenshot() {
+  if (!state.recording || !state.mediaStream) return;
+  var track = state.mediaStream.getVideoTracks()[0];
+  if (!track || track.readyState !== 'live') return;
+
+  // Use ImageCapture if available, fallback to canvas from video element
+  if (window.ImageCapture) {
+    var capture = new ImageCapture(track);
+    capture.grabFrame().then(function(bitmap) {
+      if (!state.frameCanvas) {
+        state.frameCanvas = document.createElement('canvas');
+        state.frameCtx = state.frameCanvas.getContext('2d');
+      }
+      state.frameCanvas.width = bitmap.width;
+      state.frameCanvas.height = bitmap.height;
+      state.frameCtx.drawImage(bitmap, 0, 0);
+      storeFrame(state.frameCanvas.toDataURL('image/jpeg', 0.7));
+    }).catch(function() {});
+  } else {
+    // Fallback: create hidden video and draw
+    var vid = document.createElement('video');
+    vid.srcObject = state.mediaStream;
+    vid.muted = true;
+    vid.play().then(function() {
+      if (!state.frameCanvas) {
+        state.frameCanvas = document.createElement('canvas');
+        state.frameCtx = state.frameCanvas.getContext('2d');
+      }
+      state.frameCanvas.width = vid.videoWidth || 1280;
+      state.frameCanvas.height = vid.videoHeight || 720;
+      state.frameCtx.drawImage(vid, 0, 0);
+      storeFrame(state.frameCanvas.toDataURL('image/jpeg', 0.7));
+      vid.srcObject = null;
+    }).catch(function() {});
+  }
+}
+
+function storeFrame(dataUrl) {
+  var timeStr = getTimeStr();
+  var frame = { dataUrl: dataUrl, time: timeStr, index: state.frames.length };
+  state.frames.push(frame);
+  renderFrame(frame);
+  els.frameCount.textContent = state.frames.length;
+  addEntry('snap', '📸', 'Screenshot captured');
+}
+
+function renderFrame(frame) {
+  var card = document.createElement('div');
+  card.className = 'frame-card';
+  card.innerHTML = '<img src="' + frame.dataUrl + '" /><span class="fc-time">' + frame.time + '</span>';
+  card.addEventListener('click', function() {
+    var w = window.open('');
+    w.document.write('<img src="' + frame.dataUrl + '" style="max-width:100%" />');
+    w.document.title = 'Soul Frame ' + (frame.index + 1) + ' — ' + frame.time;
+  });
+  els.framesGrid.appendChild(card);
+}
+
+// ─── CURSED SPEECH (Voice Recognition) ───
+function startVoice() {
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    addEntry('system', '⚠️', 'Speech recognition unavailable — use Win+H instead');
+    els.voiceStatus.textContent = 'N/A';
+    return;
+  }
+  state.recognition = new SR();
+  state.recognition.continuous = true;
+  state.recognition.interimResults = false;
+  state.recognition.lang = 'en-US';
+
+  state.recognition.onresult = function(ev) {
+    for (var i = ev.resultIndex; i < ev.results.length; i++) {
+      if (ev.results[i].isFinal) {
+        var text = ev.results[i][0].transcript.trim();
+        if (text) addEntry('voice', '🎙️', text);
+      }
+    }
+  };
+  state.recognition.onerror = function(e) {
+    if (e.error !== 'no-speech' && e.error !== 'aborted') {
+      addEntry('system', '⚠️', 'Voice error: ' + e.error);
+    }
+  };
+  state.recognition.onend = function() {
+    if (state.recording) {
+      try { state.recognition.start(); } catch(e) {}
+    } else {
+      els.voiceStatus.textContent = 'Off';
+      els.voiceStatus.className = 'voice-indicator off';
+    }
+  };
+  try {
+    state.recognition.start();
+    els.voiceStatus.textContent = 'Live';
+    els.voiceStatus.className = 'voice-indicator on';
+    addEntry('system', '🎙️', 'Cursed Speech active — speak naturally');
+  } catch(e) {
+    addEntry('system', '⚠️', 'Could not start voice: ' + e.message);
+  }
+}
+
+function stopVoice() {
+  if (state.recognition) {
+    try { state.recognition.stop(); } catch(e) {}
+    state.recognition = null;
+  }
+  els.voiceStatus.textContent = 'Off';
+  els.voiceStatus.className = 'voice-indicator off';
+}
+
+// ─── START RECORDING ───
+els.btnRecord.addEventListener('click', async function() {
+  // Clear previous state
+  state.timeline = [];
+  state.frames = [];
+  state.frameCanvas = null;
+  state.frameCtx = null;
+  els.timelineEntries.innerHTML = '';
+  els.framesGrid.innerHTML = '';
+  els.entryCount.textContent = '0';
+  els.frameCount.textContent = '0';
+  els.reportArea.classList.remove('visible');
+  els.btnReport.disabled = true;
+  els.btnCopy.disabled = true;
+
+  // Request screen share
+  try {
+    state.mediaStream = await navigator.mediaDevices.getDisplayMedia({
+      video: { cursor: 'always' },
+      audio: false
+    });
+  } catch(e) {
+    els.status.textContent = '❌ Screen sharing denied or cancelled';
+    els.status.className = 'status';
+    return;
+  }
+
+  // Detect user stopping share via browser chrome
+  state.mediaStream.getVideoTracks()[0].onended = function() {
+    if (state.recording) stopRecording();
+  };
+
+  // Start everything
+  state.recording = true;
+  state.startTime = Date.now();
+  state.timerInterval = setInterval(updateTimer, 1000);
+
+  var intervalSec = parseInt(els.snapInterval.value, 10) || 5;
+  state.snapInterval = setInterval(captureScreenshot, intervalSec * 1000);
+  setTimeout(captureScreenshot, 300); // first frame quickly
+
+  startVoice();
+
+  els.btnRecord.disabled = true;
+  els.btnRecord.classList.add('recording');
+  els.btnStop.disabled = false;
+  els.status.textContent = '🔴 Recording — narrate what you see and do';
+  els.status.className = 'status active';
+  addEntry('system', '▶️', 'Soul Recording started');
+});
+
+// ─── STOP RECORDING ───
+function stopRecording() {
+  state.recording = false;
+  if (state.mediaStream) {
+    state.mediaStream.getTracks().forEach(function(t) { t.stop(); });
+    state.mediaStream = null;
+  }
+  stopVoice();
+  if (state.snapInterval) { clearInterval(state.snapInterval); state.snapInterval = null; }
+  if (state.timerInterval) { clearInterval(state.timerInterval); state.timerInterval = null; }
+
+  els.btnRecord.disabled = false;
+  els.btnRecord.classList.remove('recording');
+  els.btnStop.disabled = true;
+  els.btnReport.disabled = false;
+  els.status.textContent = '✅ Done — ' + state.timeline.length + ' events, ' + state.frames.length + ' screenshots';
+  els.status.className = 'status';
+  addEntry('system', '⏹', 'Recording stopped');
+}
+
+els.btnStop.addEventListener('click', stopRecording);
+
+// ─── GENERATE REPORT ───
+els.btnReport.addEventListener('click', function() {
+  var lines = [];
+  var voiceEntries = state.timeline.filter(function(e) { return e.type === 'voice'; });
+  var snapEntries = state.timeline.filter(function(e) { return e.type === 'snap'; });
+  var duration = state.timeline.length > 0 ? state.timeline[state.timeline.length - 1].time : '00:00';
+
+  lines.push('# Soul Recording Report');
+  lines.push('');
+  lines.push('**Duration:** ' + duration);
+  lines.push('**Voice narrations:** ' + voiceEntries.length);
+  lines.push('**Screenshots captured:** ' + snapEntries.length);
+  lines.push('**Total events:** ' + state.timeline.length);
+  lines.push('**Recorded:** ' + new Date().toLocaleString());
+  lines.push('');
+  lines.push('---');
+  lines.push('');
+  lines.push('## Timeline');
+  lines.push('');
+
+  state.timeline.forEach(function(entry) {
+    if (entry.type === 'snap') return; // skip screenshot noise in report
+    var label = entry.type === 'voice' ? 'NARRATION' : 'SYSTEM';
+    lines.push('[' + entry.time + '] ' + label + ': ' + entry.text);
+  });
+
+  lines.push('');
+  lines.push('---');
+  lines.push('');
+  lines.push('## Screenshots');
+  lines.push('');
+  lines.push(state.frames.length + ' screenshots captured at timestamps:');
+  state.frames.forEach(function(f, i) {
+    lines.push('- Frame ' + (i + 1) + ' at ' + f.time);
+  });
+
+  lines.push('');
+  lines.push('---');
+  lines.push('');
+  lines.push('## Instructions for Kiro');
+  lines.push('');
+  lines.push('This is a Soul Recording of me working. Extract:');
+  lines.push('1. What SIM/WIM/task I was working on');
+  lines.push('2. Each step I took (from narration + screenshot timestamps)');
+  lines.push('3. Decisions I made and reasoning (from voice)');
+  lines.push('4. Any problems or confusion I expressed');
+  lines.push('5. Workflow patterns to codify into guided mode steps');
+  lines.push('');
+  lines.push('Use screenshots (drag into chat) for visual context.');
+
+  var report = lines.join('\n');
+  els.reportText.textContent = report;
+  els.reportArea.classList.add('visible');
+  els.btnCopy.disabled = false;
+});
+
+// ─── COPY REPORT ───
+els.btnCopy.addEventListener('click', function() {
+  var text = els.reportText.textContent;
+  navigator.clipboard.writeText(text).then(function() {
+    els.btnCopy.textContent = '✓ Copied!';
+    setTimeout(function() { els.btnCopy.textContent = '📋 Copy Report'; }, 2000);
+  });
+});
+
+})();
+</script>
+</body>
+</html>
